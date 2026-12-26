@@ -17,8 +17,32 @@ $("accuracy").textContent=Number.isFinite(fix.accuracy)?"± "+Math.round(fix.acc
 if(why){status(why);$("circuit").textContent="—";clearMap();return}
 const hits=matches(tracks,fix.lon,fix.lat),best=hits[0];if(best.d>25||hits[1].d<best.d+30){status("Geen betrouwbare overeenkomst met een beschikbare circuitkaart");$("circuit").textContent="—";clearMap();return}
 $("circuit").textContent=best.t.name;status("Locatie zichtbaar · kaart niet gevalideerd");$("mapbox").hidden=false;
-if(currentTrack!==best.t){currentTrack=best.t;cam=best.p.slice();target=cam.slice()}if(Math.hypot(best.p[0]-target[0],best.p[1]-target[1])>view*.13)target=best.p.slice();return best}
-function draw(best,dt){if(!best||!cam||!target)return;document.body.classList.toggle("live-wide",window.innerWidth>window.innerHeight&&!$("mapbox").hidden);const c=$("map"),w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;const dpr=Math.min(2,window.devicePixelRatio||1);if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr)}const x=c.getContext("2d");x.setTransform(dpr,0,0,dpr,0,0);x.fillStyle="#0b0e12";x.fillRect(0,0,w,h);const alpha=1-Math.exp(-dt*2);cam=[cam[0]+(target[0]-cam[0])*alpha,cam[1]+(target[1]-cam[1])*alpha];const k=Math.min(w,h)/view,project=p=>[w/2+(p[0]-cam[0])*k,h/2+(p[1]-cam[1])*k];x.strokeStyle="#26313b";x.lineWidth=.6;for(let i=20;i<w;i+=45){x.beginPath();x.moveTo(i,0);x.lineTo(i,h);x.stroke()}for(let i=20;i<h;i+=45){x.beginPath();x.moveTo(0,i);x.lineTo(w,i);x.stroke()}x.beginPath();best.t.p.forEach((v,i)=>{const a=project(v);i?x.lineTo(...a):x.moveTo(...a)});x.strokeStyle="#fff";x.lineWidth=6;x.lineJoin="round";x.lineCap="round";x.stroke();const pos=project(best.p);x.beginPath();x.arc(...pos,Math.max(3,fix.accuracy*k),0,Math.PI*2);x.fillStyle="#168bff33";x.fill();x.strokeStyle="#168bff88";x.lineWidth=1;x.stroke();x.beginPath();x.arc(...pos,6,0,Math.PI*2);x.fillStyle="#168bff";x.fill();x.strokeStyle="white";x.lineWidth=1.5;x.stroke();x.fillStyle="#c6d1de";x.font="12px system-ui";x.fillText("N ↑  ·  GPS-test",12,20)}
+return best}
+
+let markerColor="blue";
+try{if(localStorage.getItem("gremmer-marker-color")==="red")markerColor="red"}catch(_){}
+function syncMarker(){for(const b of document.querySelectorAll("[data-marker]"))b.setAttribute("aria-pressed",String(b.dataset.marker===markerColor))}
+for(const b of document.querySelectorAll("[data-marker]"))b.onclick=()=>{markerColor=b.dataset.marker==="red"?"red":"blue";try{localStorage.setItem("gremmer-marker-color",markerColor)}catch(_){}syncMarker()};
+syncMarker();
+function fixedProjection(points,w,h,wide){
+ const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),a=Math.min(...xs),b=Math.max(...xs),c=Math.min(...ys),d=Math.max(...ys);
+ const mx=wide?Math.min(70,w*.1):25,top=wide?25:25,bottom=wide?65:25;
+ const k=Math.min(Math.max(1,w-2*mx)/Math.max(1,b-a),Math.max(1,h-top-bottom)/Math.max(1,d-c));
+ return {k,project:p=>[w/2+(p[0]-(a+b)/2)*k,(top+h-bottom)/2+(p[1]-(c+d)/2)*k]};
+}
+function renderFixed(ctx,w,h,points,position,wide,accuracy){
+ ctx.fillStyle="#0b0e12";ctx.fillRect(0,0,w,h);
+ ctx.strokeStyle="#202830";ctx.lineWidth=.6;
+ for(let x=20;x<w;x+=45){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke()}
+ for(let y=20;y<h;y+=45){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke()}
+ const {k,project}=fixedProjection(points,w,h,wide);
+ ctx.beginPath();points.forEach((v,i)=>{const a=project(v);i?ctx.lineTo(...a):ctx.moveTo(...a)});
+ ctx.strokeStyle="#ffffff";ctx.lineWidth=wide?6:5;ctx.lineJoin="round";ctx.lineCap="round";ctx.stroke();
+ const pos=project(position),r=wide?11:10,color=markerColor==="red"?"#ff243d":"#008fff";
+ ctx.beginPath();ctx.arc(...pos,Math.max(r+6,Number.isFinite(accuracy)?accuracy*k:0),0,Math.PI*2);ctx.fillStyle=color+"38";ctx.fill();
+ ctx.beginPath();ctx.arc(...pos,r,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();ctx.strokeStyle="#ffffff";ctx.lineWidth=2.5;ctx.stroke();
+}
+function draw(best,dt){if(!best||!fix)return;const wide=window.innerWidth>window.innerHeight&&!$("mapbox").hidden;document.body.classList.toggle("live-wide",wide);const c=$("map"),w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;const dpr=Math.min(2,window.devicePixelRatio||1);if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr)}const ctx=c.getContext("2d");ctx.setTransform(dpr,0,0,dpr,0,0);renderFixed(ctx,w,h,best.t.p,best.p,wide,fix.accuracy)}
 let best=null,lastUi=0;function frame(ts){const dt=lastFrame?Math.min(.1,(ts-lastFrame)/1000):0;lastFrame=ts;if(ts-lastUi>=150){best=update(Date.now());lastUi=ts}if(best&&fix&&watch!==null&&!$("mapbox").hidden&&!invalid(fix,Date.now()))draw(best,dt);else if(fix&&invalid(fix,Date.now()))clearMap();requestAnimationFrame(frame)}
-$("start").onclick=begin;$("stop").onclick=()=>stop();for(const b of document.querySelectorAll("[data-view]"))b.onclick=()=>{view=Number(b.dataset.view);for(const q of document.querySelectorAll("[data-view]"))q.classList.toggle("active",q===b)};
+$("start").onclick=begin;$("stop").onclick=()=>stop();
 document.addEventListener("visibilitychange",()=>{if(document.hidden)stop("GPS gestopt – app was op de achtergrond")});window.addEventListener("pagehide",()=>stop());requestAnimationFrame(frame);
