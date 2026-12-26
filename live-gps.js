@@ -59,7 +59,7 @@ function updateTiming(best,f){
 renderRecords();
 
 function status(s){$("status").textContent=s}
-function clearMap(){resetTiming();cam=null;target=null;currentTrack=null;$("mapbox").hidden=true;document.body.classList.remove("live-wide");}
+function clearMap(){resetTiming();headingSample=null;cam=null;target=null;currentTrack=null;$("mapbox").hidden=true;document.body.classList.remove("live-wide");}
 function stop(msg="GPS uitgeschakeld"){session++;if(watch!==null){navigator.geolocation.clearWatch(watch);watch=null}screenAwake.set(false);fix=null;lastFix=null;interval=null;error="";$("start").disabled=false;$("stop").disabled=true;for(const id of ["accuracy","age","speed","interval","circuit"])$(id).textContent="—";clearMap();status(msg)}
 
 function createScreenAwake(){
@@ -93,12 +93,12 @@ function createScreenAwake(){
 }
 const screenAwake=createScreenAwake();
 
-function begin(){if(watch!==null)return;timedTrack=null;lastTimed=null;sessionLaps=0;resetTiming();$("lastLap").textContent="—";$("bestLap").textContent="—";$("lapCount").textContent="0";if(!window.isSecureContext||!navigator.geolocation){status("Locatie niet beschikbaar. Open via HTTPS in Safari.");return}const token=++session;status("Wachten op locatie…");$("start").disabled=true;$("stop").disabled=false;try{watch=navigator.geolocation.watchPosition(pos=>{if(token!==session||document.hidden)return;const c=pos.coords;if(!Number.isFinite(c.latitude)||!Number.isFinite(c.longitude)||Math.abs(c.latitude)>90||Math.abs(c.longitude)>180){fix=null;error="Ongeldige locatie";clearMap();return}if(lastFix!==null&&pos.timestamp<=lastFix)return;interval=lastFix===null?null:pos.timestamp-lastFix;lastFix=pos.timestamp;fix={timestamp:pos.timestamp,accuracy:c.accuracy,speed:c.speed,lat:c.latitude,lon:c.longitude};error=""},e=>{if(token!==session)return;fix=null;clearMap();error=e.code===1?"Locatietoestemming geweigerd. Controleer Safari-instellingen.":e.code===2?"Locatie niet beschikbaar.":"Locatie-time-out.";if(e.code===1)stop(error)},{enableHighAccuracy:true,maximumAge:0,timeout:10000});screenAwake.set(true)}catch(e){stop("Locatie kon niet worden gestart")}}
+function begin(){if(watch!==null)return;mapHeading=null;headingTarget=null;headingSample=null;headingTrack=null;timedTrack=null;lastTimed=null;sessionLaps=0;resetTiming();$("lastLap").textContent="—";$("bestLap").textContent="—";$("lapCount").textContent="0";if(!window.isSecureContext||!navigator.geolocation){status("Locatie niet beschikbaar. Open via HTTPS in Safari.");return}const token=++session;status("Wachten op locatie…");$("start").disabled=true;$("stop").disabled=false;try{watch=navigator.geolocation.watchPosition(pos=>{if(token!==session||document.hidden)return;const c=pos.coords;if(!Number.isFinite(c.latitude)||!Number.isFinite(c.longitude)||Math.abs(c.latitude)>90||Math.abs(c.longitude)>180){fix=null;error="Ongeldige locatie";clearMap();return}if(lastFix!==null&&pos.timestamp<=lastFix)return;interval=lastFix===null?null:pos.timestamp-lastFix;lastFix=pos.timestamp;fix={timestamp:pos.timestamp,accuracy:c.accuracy,speed:c.speed,heading:c.heading,lat:c.latitude,lon:c.longitude};error=""},e=>{if(token!==session)return;fix=null;clearMap();error=e.code===1?"Locatietoestemming geweigerd. Controleer Safari-instellingen.":e.code===2?"Locatie niet beschikbaar.":"Locatie-time-out.";if(e.code===1)stop(error)},{enableHighAccuracy:true,maximumAge:0,timeout:10000});screenAwake.set(true)}catch(e){stop("Locatie kon niet worden gestart")}}
 function update(now){if(watch===null)return;if(error){status(error);clearMap();return}if(!fix){status("Wachten op locatie…");clearMap();return}
 $("accuracy").textContent=Number.isFinite(fix.accuracy)?"± "+Math.round(fix.accuracy)+" m":"—";$("age").textContent=(Math.max(0,now-fix.timestamp)/1000).toFixed(1)+" s";$("speed").textContent=Number.isFinite(fix.speed)?Math.round(fix.speed*3.6)+" km/u":"Onbekend";$("interval").textContent=interval===null?"—":Math.round(interval)+" ms";const why=invalid(fix,now);
 if(why){status(why);$("circuit").textContent="—";clearMap();return}
 const hits=matches(tracks,fix.lon,fix.lat),best=hits[0];if(best.d>25||hits[1].d<best.d+30){status("Geen betrouwbare overeenkomst met een beschikbare circuitkaart");$("circuit").textContent="—";clearMap();return}
-$("circuit").textContent=best.t.name;status("Locatie zichtbaar · kaart niet gevalideerd");$("mapbox").hidden=false;
+$("circuit").textContent=best.t.name;updateHeading(best,fix);status(headingTarget===null?"Locatie zichtbaar · rijrichting nog onbekend":"Locatie zichtbaar · rijrichting boven");$("mapbox").hidden=false;
 updateTiming(best,fix);
 return best}
 
@@ -107,25 +107,54 @@ try{if(localStorage.getItem("gremmer-marker-color")==="red")markerColor="red"}ca
 function syncMarker(){for(const b of document.querySelectorAll("[data-marker]"))b.setAttribute("aria-pressed",String(b.dataset.marker===markerColor))}
 for(const b of document.querySelectorAll("[data-marker]"))b.onclick=()=>{markerColor=b.dataset.marker==="red"?"red":"blue";try{localStorage.setItem("gremmer-marker-color",markerColor)}catch(_){}syncMarker()};
 syncMarker();
-function fixedProjection(points,w,h,wide){
- const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),a=Math.min(...xs),b=Math.max(...xs),c=Math.min(...ys),d=Math.max(...ys);
- const mx=wide?Math.min(70,w*.1):25,top=wide?25:25,bottom=wide?65:25;
+let zoom="all",mapHeading=null;
+try{const saved=localStorage.getItem("gremmer-live-zoom");if(["350","600","1000","2000","all"].includes(saved))zoom=saved}catch(_){}
+$("zoomSelect").value=zoom;
+$("zoomSelect").onchange=()=>{zoom=$("zoomSelect").value;try{localStorage.setItem("gremmer-live-zoom",zoom)}catch(_){}};
+function smoothHeading(current,target,dt){
+ if(!Number.isFinite(target))return Number.isFinite(current)?current:0;
+ if(!Number.isFinite(current))return target;
+ const diff=Math.atan2(Math.sin(target-current),Math.cos(target-current));
+ return current+Math.sign(diff)*Math.min(Math.abs(diff)*(1-Math.exp(-Math.max(0,Math.min(.1,dt))*5)),Math.max(0,Math.min(.1,dt))*2.2);
+}
+function headingProjection(points,w,h,position,heading,zoom,mx,top,bottom){
+ const co=Math.cos(heading),si=Math.sin(heading),rot=p=>[p[0]*co+p[1]*si,-p[0]*si+p[1]*co];
+ if(zoom!=="all"){const k=Math.min(w,h)/Number(zoom),c=rot(position);return {k,project:p=>{const q=rot(p);return [w/2+(q[0]-c[0])*k,h*.60+(q[1]-c[1])*k]}}}
+ const pts=points.map(rot),xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),a=Math.min(...xs),b=Math.max(...xs),c=Math.min(...ys),d=Math.max(...ys);
  const k=Math.min(Math.max(1,w-2*mx)/Math.max(1,b-a),Math.max(1,h-top-bottom)/Math.max(1,d-c));
- return {k,project:p=>[w/2+(p[0]-(a+b)/2)*k,(top+h-bottom)/2+(p[1]-(c+d)/2)*k]};
+ return {k,project:p=>{const q=rot(p);return [w/2+(q[0]-(a+b)/2)*k,(top+h-bottom)/2+(q[1]-(c+d)/2)*k]}};
+}
+function fixedProjection(points,w,h,wide,position){
+ const mx=wide?Math.min(70,w*.1):25,top=wide?25:25,bottom=wide?65:25;
+ return headingProjection(points,w,h,position,mapHeading??0,zoom,mx,top,bottom);
 }
 function renderFixed(ctx,w,h,points,position,wide,accuracy){
  ctx.fillStyle="#0b0e12";ctx.fillRect(0,0,w,h);
  ctx.strokeStyle="#202830";ctx.lineWidth=.6;
  for(let x=20;x<w;x+=45){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke()}
  for(let y=20;y<h;y+=45){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke()}
- const {k,project}=fixedProjection(points,w,h,wide);
+ const {k,project}=fixedProjection(points,w,h,wide,position);
  ctx.beginPath();points.forEach((v,i)=>{const a=project(v);i?ctx.lineTo(...a):ctx.moveTo(...a)});
  ctx.strokeStyle="#ffffff";ctx.lineWidth=wide?6:5;ctx.lineJoin="round";ctx.lineCap="round";ctx.stroke();
  const pos=project(position),r=wide?11:10,color=markerColor==="red"?"#ff243d":"#008fff";
  ctx.beginPath();ctx.arc(...pos,Math.max(r+6,Number.isFinite(accuracy)?accuracy*k:0),0,Math.PI*2);ctx.fillStyle=color+"38";ctx.fill();
  ctx.beginPath();ctx.arc(...pos,r,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();ctx.strokeStyle="#ffffff";ctx.lineWidth=2.5;ctx.stroke();
 }
-function draw(best,dt){if(!best||!fix)return;const wide=window.innerWidth>window.innerHeight&&!$("mapbox").hidden;document.body.classList.toggle("live-wide",wide);const c=$("map"),w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;const dpr=Math.min(2,window.devicePixelRatio||1);if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr)}const ctx=c.getContext("2d");ctx.setTransform(dpr,0,0,dpr,0,0);renderFixed(ctx,w,h,best.t.p,best.p,wide,fix.accuracy)}
+function measuredHeading(previous,current,fallback){
+ if(!current||!Number.isFinite(current.ts))return fallback;
+ const moving=Number.isFinite(current.speed)&&current.speed>=2.5;
+ if(moving&&Number.isFinite(current.heading)&&current.heading>=0&&current.heading<360)return current.heading*Math.PI/180;
+ if(previous&&current.ts>previous.ts&&current.ts-previous.ts<=3000){const dx=current.p[0]-previous.p[0],dy=current.p[1]-previous.p[1],dist=Math.hypot(dx,dy);if(dist>=Math.max(5,previous.accuracy+current.accuracy)&&dist/((current.ts-previous.ts)/1000)>=2.5)return Math.atan2(dx,-dy)}
+ return fallback;
+}
+let headingTarget=null,headingSample=null,headingTrack=null;
+function updateHeading(best,f){
+ if(headingTrack!==best.t.name){headingTrack=best.t.name;headingSample=null;headingTarget=null;mapHeading=null}
+ if(headingSample&&headingSample.ts===f.timestamp)return;
+ const current={p:best.p,ts:f.timestamp,accuracy:f.accuracy,speed:f.speed,heading:f.heading};
+ headingTarget=measuredHeading(headingSample,current,headingTarget);headingSample=current;
+}
+function draw(best,dt){if(!best||!fix)return;if(headingTarget!==null)mapHeading=smoothHeading(mapHeading,headingTarget,dt);const wide=window.innerWidth>window.innerHeight&&!$("mapbox").hidden;document.body.classList.toggle("live-wide",wide);const c=$("map"),w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;const dpr=Math.min(2,window.devicePixelRatio||1);if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr)}const ctx=c.getContext("2d");ctx.setTransform(dpr,0,0,dpr,0,0);renderFixed(ctx,w,h,best.t.p,best.p,wide,fix.accuracy)}
 let best=null,lastUi=0;function frame(ts){const dt=lastFrame?Math.min(.1,(ts-lastFrame)/1000):0;lastFrame=ts;if(ts-lastUi>=150){best=update(Date.now());lastUi=ts}if(best&&fix&&watch!==null&&!$("mapbox").hidden&&!invalid(fix,Date.now()))draw(best,dt);else if(fix&&invalid(fix,Date.now()))clearMap();requestAnimationFrame(frame)}
 $("start").onclick=begin;$("stop").onclick=()=>stop();
 document.addEventListener("visibilitychange",()=>{if(document.hidden)stop("GPS gestopt – app was op de achtergrond")});window.addEventListener("pagehide",()=>stop());requestAnimationFrame(frame);
