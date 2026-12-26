@@ -108,9 +108,26 @@ function syncMarker(){for(const b of document.querySelectorAll("[data-marker]"))
 for(const b of document.querySelectorAll("[data-marker]"))b.onclick=()=>{markerColor=b.dataset.marker==="red"?"red":"blue";try{localStorage.setItem("gremmer-marker-color",markerColor)}catch(_){}syncMarker()};
 syncMarker();
 let zoom="all",mapHeading=null;
-try{const saved=localStorage.getItem("gremmer-live-zoom");if(["350","600","1000","2000","all"].includes(saved))zoom=saved}catch(_){}
-$("zoomSelect").value=zoom;
-$("zoomSelect").onchange=()=>{zoom=$("zoomSelect").value;try{localStorage.setItem("gremmer-live-zoom",zoom)}catch(_){}};
+function validZoom(v){return v==="all"||(/^\d+$/.test(v)&&Number(v)>=350&&Number(v)<=2000&&Number(v)%50===0)}
+try{const saved=localStorage.getItem("gremmer-live-zoom");if(saved&&validZoom(saved))zoom=saved}catch(_){}
+function nextZoom(current,dir){
+ if(current==="all")return dir<0?"2000":"all";
+ const n=Number(current);
+ if(dir>0&&n>=2000)return "all";
+ return String(Math.max(350,Math.min(2000,n+dir*100)));
+}
+function syncZoom(){
+ const el=$("zoomSelect"),values=new Set([350, ...Array.from({length:17},(_,i)=>400+i*100)]);
+ if(zoom!=="all")values.add(Number(zoom));
+ el.replaceChildren();
+ for(const v of [...values].sort((a,b)=>a-b).map(String).concat("all")){const opt=document.createElement("option");opt.value=v;opt.textContent=v==="all"?"Hele baan":Number(v).toLocaleString("nl-NL")+" m";el.append(opt)}
+ el.value=zoom;$("zoomOut").disabled=zoom==="all";$("zoomIn").disabled=zoom==="350";
+}
+function setZoom(v){if(!validZoom(v))return;zoom=v;try{localStorage.setItem("gremmer-live-zoom",zoom)}catch(_){}syncZoom()}
+$("zoomSelect").onchange=()=>setZoom($("zoomSelect").value);
+$("zoomOut").onclick=()=>setZoom(nextZoom(zoom,1));
+$("zoomIn").onclick=()=>setZoom(nextZoom(zoom,-1));
+syncZoom();
 function smoothHeading(current,target,dt){
  if(!Number.isFinite(target))return Number.isFinite(current)?current:0;
  if(!Number.isFinite(current))return target;
