@@ -9,9 +9,40 @@ let watch=null,session=0,fix=null,lastFix=null,interval=null,view=500,cam=null,t
 for(const img of document.querySelectorAll("[data-logo]")){const src=window.GREMMER_BRANDING?.[img.dataset.logo];if(src){img.onload=()=>{img.hidden=false;if(img.nextElementSibling?.classList.contains("fallback"))img.nextElementSibling.hidden=true};img.src=src;}}
 function status(s){$("status").textContent=s}
 function clearMap(){cam=null;target=null;currentTrack=null;$("mapbox").hidden=true;document.body.classList.remove("live-wide");}
-function stop(msg="GPS uitgeschakeld"){session++;if(watch!==null){navigator.geolocation.clearWatch(watch);watch=null}if(lock){lock.release().catch(()=>{});lock=null}fix=null;lastFix=null;interval=null;error="";$("start").disabled=false;$("stop").disabled=true;for(const id of ["accuracy","age","speed","interval","circuit"])$(id).textContent="—";clearMap();status(msg)}
-async function wake(token){try{if(navigator.wakeLock){const wl=await navigator.wakeLock.request("screen");if(token!==session||document.hidden){await wl.release();return}lock=wl}}catch(_){}}
-function begin(){if(watch!==null)return;if(!window.isSecureContext||!navigator.geolocation){status("Locatie niet beschikbaar. Open via HTTPS in Safari.");return}const token=++session;status("Wachten op locatie…");$("start").disabled=true;$("stop").disabled=false;try{watch=navigator.geolocation.watchPosition(pos=>{if(token!==session||document.hidden)return;const c=pos.coords;if(!Number.isFinite(c.latitude)||!Number.isFinite(c.longitude)||Math.abs(c.latitude)>90||Math.abs(c.longitude)>180){fix=null;error="Ongeldige locatie";clearMap();return}if(lastFix!==null&&pos.timestamp<=lastFix)return;interval=lastFix===null?null:pos.timestamp-lastFix;lastFix=pos.timestamp;fix={timestamp:pos.timestamp,accuracy:c.accuracy,speed:c.speed,lat:c.latitude,lon:c.longitude};error=""},e=>{if(token!==session)return;fix=null;clearMap();error=e.code===1?"Locatietoestemming geweigerd. Controleer Safari-instellingen.":e.code===2?"Locatie niet beschikbaar.":"Locatie-time-out.";if(e.code===1)stop(error)},{enableHighAccuracy:true,maximumAge:0,timeout:10000});wake(token)}catch(e){stop("Locatie kon niet worden gestart")}}
+function stop(msg="GPS uitgeschakeld"){session++;if(watch!==null){navigator.geolocation.clearWatch(watch);watch=null}screenAwake.set(false);fix=null;lastFix=null;interval=null;error="";$("start").disabled=false;$("stop").disabled=true;for(const id of ["accuracy","age","speed","interval","circuit"])$(id).textContent="—";clearMap();status(msg)}
+
+function createScreenAwake(){
+ let wanted=false,held=null,pending=false,epoch=0;
+ const info=document.getElementById("wakeInfo");
+ function report(msg){info.textContent=msg;}
+ function release(){
+  epoch++;const old=held;held=null;
+  if(old&&!old.released)old.release().catch(()=>{});
+ }
+ async function request(){
+  if(!wanted||document.hidden||pending||(held&&!held.released))return;
+  if(!navigator.wakeLock){report("Scherm aanhouden niet ondersteund · stel automatisch slot zo nodig in op Nooit.");return}
+  pending=true;const token=epoch;report("Scherm aanhouden aanvragen…");
+  try{
+   const next=await navigator.wakeLock.request("screen");
+   if(token!==epoch||!wanted||document.hidden){await next.release().catch(()=>{});return}
+   held=next;
+   if(next.released){held=null;report("Scherm aanhouden niet actief · tik om opnieuw te proberen.");return}
+   report("Scherm aanhouden: actief");
+   next.addEventListener("release",()=>{if(held!==next)return;held=null;if(wanted&&!document.hidden)report("Scherm aanhouden onderbroken · tik om opnieuw te proberen.");});
+  }catch(_){if(token===epoch&&wanted&&!document.hidden)report("Scherm aanhouden niet actief · tik om opnieuw te proberen of stel automatisch slot in op Nooit.")}
+  finally{pending=false;if(token!==epoch&&wanted&&!document.hidden)request();}
+ }
+ function set(on){wanted=on;if(on){request()}else{release();report("Scherm aanhouden: uit")}}
+ document.addEventListener("visibilitychange",()=>{if(document.hidden)release();else if(wanted)request()});
+ document.addEventListener("pointerup",()=>{if(wanted)request()});
+ window.addEventListener("pagehide",()=>set(false));
+ window.addEventListener("pageshow",()=>{if(wanted)request()});
+ return {set};
+}
+const screenAwake=createScreenAwake();
+
+function begin(){if(watch!==null)return;if(!window.isSecureContext||!navigator.geolocation){status("Locatie niet beschikbaar. Open via HTTPS in Safari.");return}const token=++session;status("Wachten op locatie…");$("start").disabled=true;$("stop").disabled=false;try{watch=navigator.geolocation.watchPosition(pos=>{if(token!==session||document.hidden)return;const c=pos.coords;if(!Number.isFinite(c.latitude)||!Number.isFinite(c.longitude)||Math.abs(c.latitude)>90||Math.abs(c.longitude)>180){fix=null;error="Ongeldige locatie";clearMap();return}if(lastFix!==null&&pos.timestamp<=lastFix)return;interval=lastFix===null?null:pos.timestamp-lastFix;lastFix=pos.timestamp;fix={timestamp:pos.timestamp,accuracy:c.accuracy,speed:c.speed,lat:c.latitude,lon:c.longitude};error=""},e=>{if(token!==session)return;fix=null;clearMap();error=e.code===1?"Locatietoestemming geweigerd. Controleer Safari-instellingen.":e.code===2?"Locatie niet beschikbaar.":"Locatie-time-out.";if(e.code===1)stop(error)},{enableHighAccuracy:true,maximumAge:0,timeout:10000});screenAwake.set(true)}catch(e){stop("Locatie kon niet worden gestart")}}
 function update(now){if(watch===null)return;if(error){status(error);clearMap();return}if(!fix){status("Wachten op locatie…");clearMap();return}
 $("accuracy").textContent=Number.isFinite(fix.accuracy)?"± "+Math.round(fix.accuracy)+" m":"—";$("age").textContent=(Math.max(0,now-fix.timestamp)/1000).toFixed(1)+" s";$("speed").textContent=Number.isFinite(fix.speed)?Math.round(fix.speed*3.6)+" km/u":"Onbekend";$("interval").textContent=interval===null?"—":Math.round(interval)+" ms";const why=invalid(fix,now);
 if(why){status(why);$("circuit").textContent="—";clearMap();return}
