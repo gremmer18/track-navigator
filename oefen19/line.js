@@ -43,6 +43,18 @@ function makeLine(){
 function line(g,arr,color,size,dash=[]){
  g.beginPath();arr.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.strokeStyle=color;g.lineWidth=size;g.lineJoin="round";g.lineCap=dash.length?"butt":"round";g.setLineDash(dash);g.stroke();g.setLineDash([]);
 }
+let cornerZoom="all",hairline=false;
+function syncCornerZoom(){
+ const values=new Set([350,...Array.from({length:17},(_,i)=>400+i*100)]);
+ if(cornerZoom!=="all")values.add(Number(cornerZoom));
+ el("cornerZoomSelect").replaceChildren(...[...values].sort((a,b)=>a-b).map(v=>new Option(v.toLocaleString("nl-NL")+" m",String(v))),new Option("Hele baan","all"));
+ el("cornerZoomSelect").value=cornerZoom;el("cornerZoomOut").disabled=cornerZoom==="all";el("cornerZoomIn").disabled=cornerZoom==="350";
+}
+function setCornerZoom(v){cornerZoom=v;syncCornerZoom();layout()}
+function stepCornerZoom(dir){setCornerZoom(cornerZoom==="all"?(dir<0?"2000":"all"):dir>0&&+cornerZoom>=2000?"all":String(Math.max(350,Math.min(2000,+cornerZoom+dir*100))))}
+el("cornerZoomOut").onclick=()=>stepCornerZoom(1);el("cornerZoomIn").onclick=()=>stepCornerZoom(-1);el("cornerZoomSelect").onchange=e=>setCornerZoom(e.target.value);
+el("hairline").onclick=()=>{hairline=!hairline;el("hairline").setAttribute("aria-pressed",hairline);draw()};
+syncCornerZoom();
 function layout(){
  width=map.clientWidth;height=map.clientHeight;if(!width||!height)return;
  dpr=Math.min(devicePixelRatio||1,2);
@@ -52,7 +64,7 @@ function layout(){
  if(big){bottom=Math.max(bottom,Math.ceil(height-el('bend').getBoundingClientRect().top)+16);if(small)bottom=Math.min(bottom,height*.45)}
  const region=whole?pts:Array.from({length:span+1},(_,i)=>t.p[idx(lo+i)]);
  const xs=region.map(p=>p[0]),ys=region.map(p=>p[1]),a=Math.min(...xs),b=Math.max(...xs),c=Math.min(...ys),d=Math.max(...ys);
- const scale=Math.min((width-2*pad)/Math.max(1,b-a),Math.max(50,height-bottom-top)/Math.max(1,d-c));
+ const scale=cornerZoom==='all'?Math.min((width-2*pad)/Math.max(1,b-a),Math.max(50,height-bottom-top)/Math.max(1,d-c)):Math.min(width,Math.max(50,height-bottom-top))/Number(cornerZoom);
  project=([x,y])=>[width/2+(x-(a+b)/2)*scale,(height+top-bottom)/2+(y-(c+d)/2)*scale];
  roadW=whole?clamp(scale*16,6,14):clamp(scale*14,14,65);
  mid=pts.map(project);
@@ -85,9 +97,9 @@ function draw(){
  const now=begin+pos*(end-begin),i=interp(now,pace.time,pace.d)/step;
  const lastPoint=trail?i:hi;
  const segment=[];for(let j=lo;j<=Math.floor(lastPoint);j++)segment.push(route[idx(j)]);segment.push(pointAt(route,lastPoint));
- const lw=whole?2.8:clamp(roadW*.088,2.4,5);
+ const lw=hairline?0.8:whole?2.8:clamp(roadW*.088,2.4,5);
  if(trail){const ahead=[];for(let j=lo;j<=hi;j++)ahead.push(route[idx(j)]);line(ctx,ahead,"#ffcf384d",lw*.8)}
- line(ctx,segment,"#201902bf",lw+1.9);line(ctx,segment,"#ffcc0e",lw);
+ line(ctx,segment,"#201902bf",lw+(hairline?0:1.9));line(ctx,segment,"#ffcc0e",lw);
  if(whole&&marks)for(const bend of bends)dot(route[idx(bend.peak)],2.5,"#ffcd1b","#131719");
  if(!whole&&marks)for(const {x,y,p,name,w,h} of labels){
   const apex=name==="Apex",color=apex?"#ffcd1b":"#fff";
