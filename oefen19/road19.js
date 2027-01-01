@@ -93,11 +93,11 @@ const RaceRoad=(()=>{
   }
   function area(ps,c){path(ps);g.closePath();g.fillStyle=c;g.fill()}
   const visible=(a,b)=>{for(let i=Math.floor(a);i<=b;i+=3){const p=at(i);if(p[0]>-90*z&&p[0]<w+90*z&&p[1]>-90*z&&p[1]<h+90*z)return true}return false};
-  g.fillStyle=turf;g.fillRect(0,0,w,h);
-  g.save();g.fillStyle='#fffdba0c';g.rotate(-.25);const band=Math.max(26,z*18);for(let x=-h;x<w+h;x+=band*2)g.fillRect(x,-h,band,3*h);g.restore();
+  g.fillStyle=overview?'#171c22':turf;g.fillRect(0,0,w,h);
+  if(!overview){g.save();g.fillStyle='#fffdba0c';g.rotate(-.25);const band=Math.max(26,z*18);for(let x=-h;x<w+h;x+=band*2)g.fillRect(x,-h,band,3*h);g.restore();}
   const ls=edge(-1,0,n,0),rs=edge(1,0,n,0);
-  for(const a of [ls,rs])line(a,'#636d47',z*9);
-  for(const {a,b,side:s,width} of t.fans){
+  if(!overview)for(const a of [ls,rs])line(a,'#636d47',z*9);
+  if(!overview)for(const {a,b,side:s,width} of t.fans){
    if(!visible(a,b))continue;
    const spread=f=>4+(overview?width*.38:width)*Math.pow(Math.max(0,Math.sin(Math.PI*f)),1.12);
    const inner=edge(s,a,b,0),outside=edge(s,a,b,spread);
@@ -136,13 +136,13 @@ const RaceRoad=(()=>{
   for(const a of [ls,rs])line(a,'#777a71',3.6*z);
   for(const {a,b,side:s,width,block,colors} of t.profiles){
    if(!visible(a,b))continue;
-   const edgeLine=edge(s,a,b,width/2),unit=Math.max(1.7,z*block);
+   g.save();if(overview)g.globalAlpha=.55;const edgeLine=edge(s,a,b,width/2),unit=Math.max(1.7,z*block);
    line(edge(s,a,b,width+1),t.key===4&&s>0?'#089bca':green,2.1*z);
    const wide=Math.max(1.1,width*z);
    line(edgeLine,colors[1],wide);
    for(let j=0;j<colors.length;j+=2)line(edgeLine,colors[j],wide,[unit,unit*(colors.length-1)],-j*unit);
    if(t.key===2&&s<0)line(edge(s,a,b,.2),'#55ccff',z*.33);
-   if(z>1.3)line(edgeLine,'#0e111e33',wide,[.08*z,unit-.08*z])
+   if(z>1.3)line(edgeLine,'#0e111e33',wide,[.08*z,unit-.08*z]);g.restore()
   }
   g.beginPath();for(const arr of [ls,rs]){g.moveTo(...arr[0]);for(const p of arr)g.lineTo(...p);g.closePath()}
   g.fillStyle='#575e62';g.fill('evenodd');
@@ -158,7 +158,7 @@ const RaceRoad=(()=>{
    }
   }
   // Stable fine grain cached with the map, never re-generated per animation frame.
-  if(k>.55){
+  if(!overview&&k>.55){
    if(!paint.texture){let c=document.createElement('canvas');c.width=c.height=160;const d=c.getContext('2d'),im=d.createImageData(160,160);let seed=84;
     for(let i=0;i<im.data.length;i+=4){seed=(Math.imul(seed,1664525)+1013904223)>>>0;im.data[i]=im.data[i+1]=im.data[i+2]=seed&128?255:0;im.data[i+3]=seed>>>28}d.putImageData(im,0,0);paint.texture=c}
    g.fillStyle=g.createPattern(paint.texture,'repeat');g.fillRect(0,0,w,h)

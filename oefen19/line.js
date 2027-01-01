@@ -61,7 +61,7 @@ function layout(){
  for(let c of [map,layer]){c.width=Math.round(width*dpr);c.height=Math.round(height*dpr);c.getContext("2d").setTransform(dpr,0,0,dpr,0,0)}
  const big=document.body.classList.contains('big'),small=height<440;
  let top=small?62:76,bottom=(big?95:0)+(small?72:90),pad=width<500?35:76;
- if(big){bottom=Math.max(bottom,Math.ceil(height-el('bend').getBoundingClientRect().top)+16);if(small)bottom=Math.min(bottom,height*.45)}
+ if(big&&whole){top=44;bottom=12;pad=20;}else if(big){bottom=Math.max(bottom,Math.ceil(height-el('bend').getBoundingClientRect().top)+16);if(small)bottom=Math.min(bottom,height*.45)}
  const region=whole?pts:Array.from({length:span+1},(_,i)=>t.p[idx(lo+i)]);
  const xs=region.map(p=>p[0]),ys=region.map(p=>p[1]),a=Math.min(...xs),b=Math.max(...xs),c=Math.min(...ys),d=Math.max(...ys);
  const scale=cornerZoom==='all'?Math.min((width-2*pad)/Math.max(1,b-a),Math.max(50,height-bottom-top)/Math.max(1,d-c)):Math.min(width,Math.max(50,height-bottom-top))/Number(cornerZoom);
@@ -97,10 +97,10 @@ function draw(){
  const now=begin+pos*(end-begin),i=interp(now,pace.time,pace.d)/step;
  const lastPoint=trail?i:hi;
  const segment=[];for(let j=lo;j<=Math.floor(lastPoint);j++)segment.push(route[idx(j)]);segment.push(pointAt(route,lastPoint));
- const lw=hairline?0.8:whole?2.8:clamp(roadW*.088,2.4,5);
+ const lw=hairline?0.8:whole?1.35:clamp(roadW*.088,2.4,5);
  if(trail){const ahead=[];for(let j=lo;j<=hi;j++)ahead.push(route[idx(j)]);line(ctx,ahead,"#ffcf384d",lw*.8)}
  line(ctx,segment,"#201902bf",lw+(hairline?0:1.9));line(ctx,segment,"#ffcc0e",lw);
- if(whole&&marks)for(const bend of bends)dot(route[idx(bend.peak)],2.5,"#ffcd1b","#131719");
+ if(whole&&marks)for(const bend of bends)dot(route[idx(bend.peak)],2.1,"#ffcd1b","#131719");
  if(!whole&&marks)for(const {x,y,p,name,w,h} of labels){
   const apex=name==="Apex",color=apex?"#ffcd1b":"#fff";
   line(ctx,[p,[x+w/2,y+h/2]],"#11171b",3);line(ctx,[p,[x+w/2,y+h/2]],color,1.3);
@@ -131,7 +131,7 @@ function times(){begin=interp(lo*step,pace.d,pace.time);end=interp(hi*step,pace.
 function choose(m,newMode=false){
  pos=0;pause();ci=mod(m,bends.length);
  if(whole!==newMode){trail=false;el("rate").value=newMode?"1":"0.5"}
- whole=newMode;
+ whole=newMode;document.body.classList.toggle('overview',whole);
  lo=whole?0:Math.max(0,bends[ci].start);hi=whole?n:Math.min(n,bends[ci].end);span=hi-lo;
  times();updateButtons();layout()
 }
