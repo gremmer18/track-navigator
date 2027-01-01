@@ -78,7 +78,7 @@ function layout(){
  }}
  draw();
 }
-function dot(p,r,color,outline){ctx.beginPath();ctx.arc(...p,r,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();ctx.strokeStyle=outline;ctx.lineWidth=2;ctx.stroke()}
+function dot(p,r,color,outline){ctx.beginPath();ctx.arc(...p,r,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();ctx.strokeStyle=outline;ctx.lineWidth=Math.min(2,r*.35);ctx.stroke()}
 function draw(){
  if(!route)return;
  ctx.drawImage(layer,0,0,width,height);
@@ -88,6 +88,7 @@ function draw(){
  const lw=whole?2.8:clamp(roadW*.088,2.4,5);
  if(trail){const ahead=[];for(let j=lo;j<=hi;j++)ahead.push(route[idx(j)]);line(ctx,ahead,"#ffcf384d",lw*.8)}
  line(ctx,segment,"#201902bf",lw+1.9);line(ctx,segment,"#ffcc0e",lw);
+ if(whole&&marks)for(const bend of bends)dot(route[idx(bend.peak)],2.5,"#ffcd1b","#131719");
  if(!whole&&marks)for(const {x,y,p,name,w,h} of labels){
   const apex=name==="Apex",color=apex?"#ffcd1b":"#fff";
   line(ctx,[p,[x+w/2,y+h/2]],"#11171b",3);line(ctx,[p,[x+w/2,y+h/2]],color,1.3);
@@ -95,7 +96,7 @@ function draw(){
   ctx.fillStyle=apex?"#151820":"white";ctx.font="bold 13px system-ui";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(name,x+w/2,y+h/2)
  }
  const p=pointAt(route,i),q=pointAt(route,i+1);
- ctx.save();ctx.translate(...p);ctx.rotate(ang(p,q));let r=whole?6:9;
+ ctx.save();ctx.translate(...p);ctx.rotate(ang(p,q));let r=whole?2.2:clamp(roadW*.085,2.5,4);
  dot([0,0],r,"#008af5","#fff");ctx.beginPath();ctx.moveTo(r*.65,0);ctx.lineTo(-r*.34,-r*.49);ctx.lineTo(-r*.34,r*.49);ctx.closePath();ctx.fillStyle="white";ctx.fill();ctx.restore();
  el("pos").value=Math.round(pos*1000);el("passed").textContent=fmt(now-begin);el("duration").textContent=fmt(Math.round(end-begin));
  el("clock").textContent=fmt(now)+','+Math.floor(now*10+1e-6)%10;
@@ -110,7 +111,7 @@ function frame(time){
 }
 function updateButtons(){
  el("focusMode").setAttribute("aria-pressed",!whole);el("lapMode").setAttribute("aria-pressed",whole);
- el("marks").setAttribute("aria-pressed",marks);el("marks").disabled=whole;el("marks").style.opacity=whole?".45":"1";
+ el("marks").setAttribute("aria-pressed",marks);el("marks").disabled=false;el("marks").style.opacity="1";
  el("trace").textContent=trail?"Opbouw":"Hele lijn";el("bend").value=ci;
 
 }
